@@ -143,6 +143,10 @@
   .leer b { display: block; font-size: 2rem; margin-bottom: 6px; }
   footer { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; color: var(--muted); font-size: .9rem; gap: 8px; flex-wrap: wrap; }
 
+  .push .hinweis { margin: 6px 0 10px; font-size: .9rem; color: var(--muted); }
+  .push .hinweis.gut { color: var(--niedrig); }
+  .push .hinweis.warn { color: var(--mittel); }
+  .feldname { font-size: .8rem; color: var(--muted); display: block; margin-bottom: 4px; }
   .verlauf-kopf { display: flex; justify-content: space-between; align-items: center; }
   .verlauf h3 { font-size: .85rem; color: var(--muted); margin: 8px 0 6px; font-weight: 600; }
   .verlauf .spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -194,19 +198,24 @@
     </div>
     <div class="datei">
       <button class="btn leise" id="glocke" title="Mitteilungen ein/aus">🔕</button>
-      <button class="btn leise" id="laden" title="Aufgaben aus einer Datei laden">📂 Laden</button>
-      <button class="btn" id="speichern" title="Aufgaben als Datei speichern">💾 Speichern</button>
-      <input type="file" id="dateiInput" accept=".json,application/json" hidden>
-      <div class="status" id="status"></div>
     </div>
   </header>
 
+  <section class="karte push" id="pushPanel" hidden>
+    <div class="verlauf-kopf"><b>🔔 Mitteilungen</b><button class="icon" id="pushZu" aria-label="Schließen">✕</button></div>
+    <p class="hinweis" id="pushStatus"></p>
+    <label class="feldname" for="pushUrl">Server-Adresse (dein Cloudflare Worker)</label>
+    <div class="zeile"><input type="text" id="pushUrl" placeholder="https://erledigt-push.….workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+    <div class="zeile">
+      <button class="btn" type="button" id="pushAn">Einschalten</button>
+      <button class="btn leise" type="button" id="pushTest">Test senden</button>
+      <button class="btn gefahr" type="button" id="pushAus">Ausschalten</button>
+    </div>
+  </section>
+
   <section class="karte verlauf" id="verlauf" hidden>
     <div class="verlauf-kopf"><b>Versionen</b><button class="icon" id="verlaufZu" aria-label="Schließen">✕</button></div>
-    <div class="spalten">
-      <div><h3>Deine Speicherstände</h3><ol id="speicherVerlauf"></ol></div>
-      <div><h3>App-Updates</h3><ol id="appVerlauf"></ol></div>
-    </div>
+    <h3>App-Updates</h3><ol id="appVerlauf"></ol>
   </section>
 
   <section class="stats">
@@ -308,7 +317,7 @@
 <script>
 (() => {
   // ============ Grundlagen ============
-  const KEY = 'erledigt-app-v1', KKEY = 'erledigt-kategorien', VKEY = 'erledigt-versionen', MKEY = 'erledigt-mitteilungen';
+  const KEY = 'erledigt-app-v1', KKEY = 'erledigt-kategorien', MKEY = 'erledigt-mitteilungen';
   const $ = s => document.querySelector(s);
   const el = (tag, props = {}, ...kinder) => {
     const e = Object.assign(document.createElement(tag), props);
@@ -325,18 +334,16 @@
   const hatErinnerung = t => t.erinnerung !== null && t.erinnerung !== undefined && t.erinnerung !== '';
 
   // ============ Versionen (V0.01-Schritte) ============
-  const APP_VERSION = 'V0.05';
+  const APP_VERSION = 'V0.07';
   const APP_VERLAUF = [
+    ['V0.07', 'Mitteilungen auch bei geschlossener App (über deinen eigenen Gratis-Server)'],
+    ['V0.06', 'Speichert automatisch nur auf dem Gerät – kein Speichern/Laden mehr nötig'],
     ['V0.05', 'Datum & Uhrzeit im Dunkelmodus gut lesbar'],
     ['V0.04', 'Fotos & Dateien anhängen, Kategorie-Bereich, Bearbeiten-Fenster'],
     ['V0.03', 'Uhrzeit, Erinnerungen als Mitteilung, Kalendereintrag, als App installierbar'],
     ['V0.02', 'Speichern & Laden als Datei, Versionsverfolgung'],
     ['V0.01', 'Erste Version: Aufgaben, Filter, Suche, Sortierung'],
   ];
-  // Speicherstände: jedes Speichern +0.01 → V0.01, V0.02 … V0.99, V1.00
-  let versionen = lesen(VKEY, []);
-  const vText = n => 'V' + (n / 100).toFixed(2);
-  const aktuelleNr = () => versionen.length ? versionen[0].nr : 0;
 
   // ============ Daten ============
   let tasks = lesen(KEY, []);
@@ -363,12 +370,12 @@
   migrieren();
 
   let filter = 'alle', katFilter = 'alle', suche = '', sortierung = 'manuell';
-  let rueckgaengigStand = null, toastTimer, dateiHandle = null, ungespeichert = false;
+  let rueckgaengigStand = null, toastTimer;
 
-  function speichern(markieren = true) {
-    schreiben(KEY, tasks); schreiben(KKEY, kategorien);
-    if (markieren) { ungespeichert = true; zeigeStatus(); }
-  }
+  // Alles wird automatisch nur auf diesem Gerät gespeichert (localStorage + IndexedDB)
+  function speichern() { schreiben(KEY, tasks); schreiben(KKEY, kategorien); if (typeof syncPlanen === 'function') syncPlanen(); }
+  // Browser bitten, die Daten nicht automatisch zu löschen
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   // ============ Anhänge (im Browser-Speicher IndexedDB) ============
   let dbP = null;
@@ -743,143 +750,14 @@
   // ============ Versionsverlauf ============
   function zeigeVerlauf() {
     $('#appVersion').textContent = APP_VERSION;
-    const sv = $('#speicherVerlauf'); sv.innerHTML = '';
-    if (!versionen.length) sv.append(el('li', {}, el('span', { textContent: 'Noch nicht gespeichert' })));
-    for (const v of versionen) {
-      const d = new Date(v.zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      sv.append(el('li', {}, el('code', { textContent: vText(v.nr) }), el('span', { textContent: `${d} · ${v.anzahl} Aufgaben, ${v.erledigt} erledigt` })));
-    }
     const av = $('#appVerlauf'); av.innerHTML = '';
     for (const [v, t] of APP_VERLAUF) av.append(el('li', {}, el('code', { textContent: v }), el('span', { textContent: t })));
   }
   $('#appVersion').onclick = () => { $('#verlauf').hidden = !$('#verlauf').hidden; };
   $('#verlaufZu').onclick = () => { $('#verlauf').hidden = true; };
 
-  function zeigeStatus(text) {
-    const s = $('#status');
-    s.className = 'status' + (ungespeichert ? ' ungespeichert' : '');
-    const v = versionen.length ? vText(aktuelleNr()) : '';
-    s.textContent = text || (ungespeichert ? `● Änderungen seit ${v || 'Start'} nicht gespeichert` : (v ? `✓ Stand ${v}` : ''));
-  }
 
-  // ============ Als Datei speichern (inkl. Fotos & Dateien) ============
-  const dateiname = nr => `aufgaben-${vText(nr)}.json`;
-  const zuBase64 = buf => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.readAsDataURL(new Blob([buf])); });
-  const vonBase64 = b64 => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
-
-  async function inhaltJSON(nr) {
-    const benutzt = new Set(tasks.flatMap(t => t.anhaenge.map(a => a.id)));
-    const anhaenge = [];
-    for (const a of await idbAll().catch(() => [])) {
-      if (benutzt.has(a.id)) anhaenge.push({ id: a.id, name: a.name, typ: a.typ, daten: await zuBase64(a.data) });
-    }
-    return JSON.stringify({
-      app: 'erledigt', appVersion: APP_VERSION, version: vText(nr), gespeichert: new Date().toISOString(),
-      verlauf: versionen.slice(0, 50), kategorien, tasks, anhaenge
-    });
-  }
-  function neueVersion() {
-    const nr = aktuelleNr() + 1;
-    versionen.unshift({ nr, zeit: Date.now(), anzahl: tasks.length, erledigt: tasks.filter(t => t.done).length });
-    schreiben(VKEY, versionen.slice(0, 50)); zeigeVerlauf();
-    return nr;
-  }
-  function versionZurueck() { versionen.shift(); schreiben(VKEY, versionen); zeigeVerlauf(); }
-
-  async function inDateiSpeichern() {
-    const nr = neueVersion();
-    // Moderne Browser (Chrome, Edge): Datei wählen und danach immer wieder dorthin speichern
-    if (window.showSaveFilePicker) {
-      try {
-        if (!dateiHandle) {
-          dateiHandle = await showSaveFilePicker({ suggestedName: dateiname(nr), types: [{ description: 'Aufgaben-Datei', accept: { 'application/json': ['.json'] } }] });
-        }
-        zeigeStatus('⏳ Speichert …');
-        const w = await dateiHandle.createWritable();
-        await w.write(await inhaltJSON(nr)); await w.close();
-        ungespeichert = false; zeigeStatus(`✓ ${vText(nr)} gespeichert in ${dateiHandle.name}`);
-        return;
-      } catch (e) {
-        if (e.name === 'AbortError') { versionZurueck(); zeigeStatus(); return; }
-        dateiHandle = null;
-      }
-    }
-    // Alle anderen Browser (Safari, Firefox, Handy): als Download
-    zeigeStatus('⏳ Speichert …');
-    const url = URL.createObjectURL(new Blob([await inhaltJSON(nr)], { type: 'application/json' }));
-    const a = el('a', { href: url, download: dateiname(nr) });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    ungespeichert = false; zeigeStatus(`✓ ${vText(nr)} heruntergeladen`);
-  }
-
-  // ============ Aus Datei laden ============
-  async function datenUebernehmen(text, name) {
-    let d;
-    try { d = JSON.parse(text); } catch { toast('Datei konnte nicht gelesen werden', false); return; }
-    const roh = Array.isArray(d) ? d : d.tasks;
-    if (!Array.isArray(roh)) { toast('Das ist keine Aufgaben-Datei', false); return; }
-
-    if (Array.isArray(d.kategorien)) {
-      kategorien = d.kategorien.filter(k => k && k.id && k.name).map(k => ({
-        id: String(k.id), name: String(k.name).slice(0, 30), emoji: String(k.emoji || '').slice(0, 4),
-        farbe: /^#[0-9a-f]{6}$/i.test(k.farbe) ? k.farbe : FARBEN[0]
-      }));
-    }
-    tasks = roh.filter(t => t && typeof t.text === 'string').map(t => ({
-      id: String(t.id || id()), text: t.text.slice(0, 200), done: !!t.done,
-      prio: PRIO[t.prio] !== undefined ? t.prio : 'mittel',
-      katId: t.katId ? String(t.katId) : null, kat: t.kat || null,
-      faellig: /^\d{4}-\d{2}-\d{2}$/.test(t.faellig || '') ? t.faellig : null,
-      zeit: /^\d{2}:\d{2}$/.test(t.zeit || '') ? t.zeit : null,
-      erinnerung: Number.isFinite(t.erinnerung) ? t.erinnerung : null, benachrichtigt: !!t.benachrichtigt,
-      anhaenge: Array.isArray(t.anhaenge) ? t.anhaenge.filter(a => a && a.id).map(a => ({ id: String(a.id), name: String(a.name || 'Datei'), typ: String(a.typ || 'application/octet-stream'), groesse: +a.groesse || 0 })) : [],
-      erstellt: t.erstellt || Date.now(), doneAt: t.doneAt || null
-    }));
-    migrieren();
-
-    if (Array.isArray(d.anhaenge)) {
-      try {
-        await idbClear();
-        urls.forEach(u => URL.revokeObjectURL(u)); urls.clear();
-        for (const a of d.anhaenge) if (a && a.id && a.daten) await idbPut({ id: String(a.id), name: a.name, typ: a.typ, groesse: 0, data: vonBase64(a.daten) });
-      } catch { toast('Anhänge konnten nicht alle geladen werden', false); }
-    }
-
-    const m = /^V(\d+)\.(\d{2})$/.exec(d.version || '');
-    if (Array.isArray(d.verlauf) && d.verlauf.length) versionen = d.verlauf.filter(v => Number.isFinite(v.nr));
-    else if (m) versionen = [{ nr: +m[1] * 100 + +m[2], zeit: Date.parse(d.gespeichert) || Date.now(), anzahl: tasks.length, erledigt: tasks.filter(t => t.done).length }];
-    schreiben(VKEY, versionen); zeigeVerlauf();
-
-    katFilter = 'alle';
-    speichern(false); ungespeichert = false; renderKategorien(); render();
-    const v = versionen.length ? vText(aktuelleNr()) : '';
-    zeigeStatus(`✓ Geladen: ${v ? v + ' · ' : ''}${name}`);
-    toast(`${v ? v + ': ' : ''}${tasks.length} Aufgaben geladen`, false);
-  }
-
-  $('#speichern').onclick = inDateiSpeichern;
-  $('#laden').onclick = async () => {
-    if (window.showOpenFilePicker) {
-      try {
-        const [h] = await showOpenFilePicker({ types: [{ description: 'Aufgaben-Datei', accept: { 'application/json': ['.json'] } }] });
-        const f = await h.getFile(); dateiHandle = h;
-        await datenUebernehmen(await f.text(), f.name);
-        return;
-      } catch (e) { if (e.name === 'AbortError') return; }
-    }
-    $('#dateiInput').click();
-  };
-  $('#dateiInput').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    await datenUebernehmen(await f.text(), f.name);
-    e.target.value = '';
-  };
-  document.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); inDateiSpeichern(); }
-    if (e.key === 'Escape') $('#viewer').classList.remove('offen');
-  });
-  window.addEventListener('beforeunload', e => { if (ungespeichert && tasks.length) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#viewer').classList.remove('offen'); });
 
   // ============ Kalendereintrag (.ics) ============
   const ics = s => String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, m => '\\' + m);
@@ -914,26 +792,124 @@
   }
 
   // ============ Mitteilungen ============
+  // Zwei Wege: (1) Push über deinen eigenen Cloudflare-Worker → kommt auch bei geschlossener App
+  //            (2) ohne Server: Mitteilung nur, solange die App offen ist
   let swReg = null;
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').then(r => swReg = r).catch(() => {});
   }
-  const mitteilungenAn = () => 'Notification' in window && Notification.permission === 'granted' && lesen(MKEY, 'an') !== 'aus';
+  const PKEY = 'erledigt-push';
+  let push = lesen(PKEY, { url: '', geraet: '', an: false });
+  const pushSpeichern = () => schreiben(PKEY, push);
+  const pushMoeglich = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const istIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const istHomeApp = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const mitteilungenAn = () => 'Notification' in window && Notification.permission === 'granted' && (push.an || lesen(MKEY, 'aus') === 'an');
   function glockeZeigen() { $('#glocke').textContent = mitteilungenAn() ? '🔔' : '🔕'; }
 
-  $('#glocke').onclick = async () => {
-    if (!('Notification' in window)) {
-      const ios = /iPhone|iPad/.test(navigator.userAgent);
-      toast(ios ? 'Auf dem iPhone: erst Teilen → „Zum Home-Bildschirm“, dann die App von dort öffnen' : 'Dieser Browser kann keine Mitteilungen', false);
-      return;
-    }
-    if (mitteilungenAn()) { schreiben(MKEY, 'aus'); glockeZeigen(); toast('Mitteilungen aus', false); return; }
-    schreiben(MKEY, 'an');
-    const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    glockeZeigen();
-    if (p === 'granted') { melden('Mitteilungen sind an ✓', 'Du wirst an fällige Aufgaben erinnert.'); pruefen(); }
-    else toast('Mitteilungen wurden nicht erlaubt (in den Einstellungen änderbar)', false);
+  const vonB64u = str => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+  const serverUrl = () => {
+    let u = ($('#pushUrl').value || push.url || '').trim().replace(/\/+$/, '');
+    if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+    return u;
   };
+  async function api(pfad, daten) {
+    const r = await fetch(push.url + pfad, daten ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(daten) } : {});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.fehler || j.info || ('Server antwortet mit ' + r.status));
+    return j;
+  }
+
+  function erinnerungsText(t) {
+    const wann = t.erinnerung ? `in ${t.erinnerung >= 1440 ? '1 Tag' : t.erinnerung >= 60 ? '1 Stunde' : t.erinnerung + ' Minuten'}` : 'jetzt';
+    return `Fällig ${wann}${t.zeit ? ' (' + t.zeit + ' Uhr)' : ''}`;
+  }
+  const zeitpunkt = t => new Date(`${t.faellig}T${t.zeit || '09:00'}`).getTime() - (t.erinnerung || 0) * 6e4;
+  const geplant = () => tasks.filter(t => !t.done && t.faellig && hatErinnerung(t) && !t.benachrichtigt && zeitpunkt(t) > Date.now() - 5 * 6e4);
+
+  function pushStatusZeigen(text, art) {
+    const el2 = $('#pushStatus');
+    if (!text) {
+      if (!pushMoeglich() || (istIOS && !istHomeApp)) {
+        text = istIOS ? 'Auf dem iPhone gehen Mitteilungen nur in der App vom Home-Bildschirm: In Safari Teilen → „Zum Home-Bildschirm“, dann die App von dort öffnen und hier einschalten.' : 'Dieser Browser unterstützt keine Push-Mitteilungen.';
+        art = 'warn';
+      } else if (push.an) {
+        const n = geplant().length;
+        text = `✓ Aktiv – Erinnerungen kommen auch bei geschlossener App. ${n} Erinnerung${n === 1 ? '' : 'en'} geplant.`; art = 'gut';
+      } else if (lesen(MKEY, 'aus') === 'an' && Notification.permission === 'granted') {
+        text = 'Nur bei offener App aktiv. Trag deine Server-Adresse ein, damit Erinnerungen auch bei geschlossener App kommen.';
+      } else text = 'Aus. Trag die Adresse deines Servers ein und tippe auf „Einschalten“.';
+    }
+    el2.textContent = text; el2.className = 'hinweis' + (art ? ' ' + art : '');
+    $('#pushTest').disabled = !push.an; $('#pushAus').disabled = !mitteilungenAn();
+    glockeZeigen();
+  }
+
+  $('#glocke').onclick = () => {
+    const p = $('#pushPanel'); p.hidden = !p.hidden;
+    if (!p.hidden) { $('#pushUrl').value = push.url || ''; pushStatusZeigen(); }
+  };
+  $('#pushZu').onclick = () => { $('#pushPanel').hidden = true; };
+
+  $('#pushAn').onclick = async () => {
+    if (!('Notification' in window)) { pushStatusZeigen(); return; }
+    // Erlaubnis zuerst fragen (iPhone verlangt das direkt nach dem Tippen)
+    const erlaubnis = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (erlaubnis !== 'granted') { pushStatusZeigen('Mitteilungen wurden nicht erlaubt. Ändern kannst du das in den iPhone-Einstellungen → Mitteilungen → Erledigt!', 'warn'); return; }
+    const url = serverUrl();
+    if (!url) { schreiben(MKEY, 'an'); pushStatusZeigen(); melden('Mitteilungen sind an ✓', 'Ohne Server nur, solange die App offen ist.'); return; }
+    if (!pushMoeglich()) { pushStatusZeigen(); return; }
+    pushStatusZeigen('⏳ Verbinde mit dem Server …');
+    try {
+      push.url = url;
+      const { key } = await api('/vapid');
+      const reg = await navigator.serviceWorker.ready;
+      let abo = await reg.pushManager.getSubscription();
+      if (abo && push.key && push.key !== key) { await abo.unsubscribe(); abo = null; }
+      if (!abo) abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vonB64u(key) });
+      push.key = key;
+      push.geraet = push.geraet || (crypto.randomUUID ? crypto.randomUUID() : id() + id() + id());
+      push.an = true; pushSpeichern(); schreiben(MKEY, 'an');
+      await syncJetzt(abo);
+      pushStatusZeigen();
+      toast('Mitteilungen eingeschaltet ✓ – tippe auf „Test senden“', false);
+    } catch (e) {
+      push.an = false; pushSpeichern();
+      pushStatusZeigen('Hat nicht geklappt: ' + (e.message || e) + '. Stimmt die Adresse?', 'warn');
+    }
+  };
+
+  $('#pushTest').onclick = async () => {
+    pushStatusZeigen('⏳ Sende Test …');
+    try { await syncJetzt(); await api('/test', { geraet: push.geraet }); pushStatusZeigen('✓ Test gesendet – die Mitteilung sollte gleich erscheinen. Klappt es auch, wenn du die App schließt.', 'gut'); }
+    catch (e) { pushStatusZeigen('Test fehlgeschlagen: ' + (e.message || e), 'warn'); }
+  };
+
+  $('#pushAus').onclick = async () => {
+    schreiben(MKEY, 'aus');
+    if (push.an) {
+      push.an = false; pushSpeichern();
+      try { const reg = await navigator.serviceWorker.ready; const abo = await reg.pushManager.getSubscription(); if (abo) await abo.unsubscribe(); } catch {}
+      try { await api('/abmelden', { geraet: push.geraet }); } catch {}
+    }
+    pushStatusZeigen(); toast('Mitteilungen aus', false);
+  };
+
+  // Erinnerungen an den Server schicken (immer die komplette Liste dieses Geräts)
+  let syncTimer = null, syncOffen = false;
+  function syncPlanen() { if (!push.an) return; syncOffen = true; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncJetzt().catch(() => {}), 1500); }
+  async function syncJetzt(abo) {
+    if (!push.an || !push.url) return;
+    if (!abo) {
+      const reg = await navigator.serviceWorker.ready;
+      abo = await reg.pushManager.getSubscription();
+      if (!abo && Notification.permission === 'granted' && push.key) abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vonB64u(push.key) });
+    }
+    const erinnerungen = geplant().map(t => ({ id: t.id, at: zeitpunkt(t), titel: '⏰ ' + t.text, text: erinnerungsText(t) + (kat(t.katId) ? ' · ' + kat(t.katId).name : '') }));
+    await api('/sync', { geraet: push.geraet, abo: abo ? abo.toJSON() : null, erinnerungen });
+    syncOffen = false;
+    if (!$('#pushPanel').hidden) pushStatusZeigen();
+  }
 
   function melden(titel, text) {
     const opt = { body: text, icon: 'icon-192.png', badge: 'icon-192.png', tag: titel };
@@ -941,27 +917,27 @@
     else { try { new Notification(titel, opt); } catch { toast(titel + ': ' + text, false); } }
   }
 
-  const zeitpunkt = t => new Date(`${t.faellig}T${t.zeit || '09:00'}`).getTime() - (t.erinnerung || 0) * 6e4;
+  // Bei offener App: fällige Erinnerungen anzeigen (bei aktivem Push kommt die Mitteilung vom Server)
   function pruefen() {
     const jetzt = Date.now(); let geaendert = false;
     for (const t of tasks) {
       if (t.done || !t.faellig || !hatErinnerung(t) || t.benachrichtigt) continue;
       if (zeitpunkt(t) <= jetzt) {
-        const wann = t.erinnerung ? `in ${t.erinnerung >= 1440 ? '1 Tag' : t.erinnerung >= 60 ? '1 Stunde' : t.erinnerung + ' Minuten'}` : 'jetzt';
-        if (mitteilungenAn()) melden('⏰ ' + t.text, `Fällig ${wann}${t.zeit ? ' (' + t.zeit + ' Uhr)' : ''}`);
-        else toast('⏰ ' + t.text, false);
+        if (!push.an && mitteilungenAn()) melden('⏰ ' + t.text, erinnerungsText(t));
+        else if (!document.hidden) toast('⏰ ' + t.text, false);
         t.benachrichtigt = true; geaendert = true;
       }
     }
     if (geaendert) { speichern(); render(); }
   }
   setInterval(pruefen, 30000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) pruefen(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pruefen(); if (push.an) syncJetzt().catch(() => {}); } });
+  if (push.an) setTimeout(() => syncJetzt().catch(() => {}), 2000);
 
   // ============ Start ============
-  glockeZeigen(); zeigeVerlauf(); zeigeStatus();
+  glockeZeigen(); zeigeVerlauf();
   renderNeuAnhaenge(); renderKategorien(); render();
-  speichern(false);
+  speichern();
   aufraeumenAnhaenge();
   setTimeout(pruefen, 1500);
 })();

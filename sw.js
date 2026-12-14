@@ -1,5 +1,5 @@
 // Service Worker für „Erledigt!“: Mitteilungen + offline nutzbar
-const CACHE = 'erledigt-v0.05';
+const CACHE = 'erledigt-v0.07';
 const DATEIEN = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -22,6 +22,19 @@ self.addEventListener('fetch', e => {
       .then(r => { const kopie = r.clone(); caches.open(CACHE).then(c => c.put(e.request, kopie)); return r; })
       .catch(() => caches.match(e.request))
   );
+});
+
+// Erinnerung vom eigenen Server (kommt auch, wenn die App geschlossen ist)
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { titel: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titel || 'Erledigt!', {
+    body: d.text || '',
+    icon: 'icon-192.png',
+    badge: 'icon-192.png',
+    tag: d.id || 'erledigt',
+    data: { id: d.id || null },
+  }));
 });
 
 // Tipp auf eine Mitteilung öffnet die App
