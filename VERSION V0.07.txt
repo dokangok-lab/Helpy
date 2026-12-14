@@ -1,5 +1,0 @@
-Erledigt! – Version V0.07
-Stand: 14.12.2026
-
-Alle Dateien (außer dieser) ins GitHub-Repo Helpy hochladen.
-worker.js liegt nur zum Kopieren für Cloudflare dabei.

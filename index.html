@@ -334,8 +334,9 @@
   const hatErinnerung = t => t.erinnerung !== null && t.erinnerung !== undefined && t.erinnerung !== '';
 
   // ============ Versionen (V0.01-Schritte) ============
-  const APP_VERSION = 'V0.07';
+  const APP_VERSION = 'V0.08';
   const APP_VERLAUF = [
+    ['V0.08', 'Uhrzeit oder Erinnerung gewählt → Datum wird automatisch auf heute gesetzt'],
     ['V0.07', 'Mitteilungen auch bei geschlossener App (über deinen eigenen Gratis-Server)'],
     ['V0.06', 'Speichert automatisch nur auf dem Gerät – kein Speichern/Laden mehr nötig'],
     ['V0.05', 'Datum & Uhrzeit im Dunkelmodus gut lesbar'],
@@ -631,6 +632,13 @@
     neuAnhaenge.forEach(a => box.append(anhangKachel(a, () => { neuAnhaenge = neuAnhaenge.filter(x => x !== a); idbDel(a.id).catch(() => {}); renderNeuAnhaenge(); })));
     box.style.display = neuAnhaenge.length ? '' : 'none';
   }
+  // Uhrzeit oder Erinnerung gewählt, aber kein Datum → heute eintragen
+  function datumAutomatisch(datumFeld, ...felder) {
+    const setzen = () => { if (!datumFeld.value && felder.some(f => f.value !== '')) datumFeld.value = heute(); };
+    felder.forEach(f => { f.addEventListener('input', setzen); f.addEventListener('change', setzen); });
+    return setzen;
+  }
+  const neuDatumAuto = datumAutomatisch($('#faellig'), $('#zeit'), $('#erinnerung'));
   $('#neuAnhangBtn').onclick = () => $('#neuDateien').click();
   $('#neuDateien').onchange = async e => {
     const btn = $('#neuAnhangBtn'); btn.textContent = '⏳ Lädt …';
@@ -643,6 +651,7 @@
     e.preventDefault();
     const text = $('#eingabe').value.trim();
     if (!text) return;
+    neuDatumAuto();
     const datum = $('#faellig').value || null, er = $('#erinnerung').value;
     tasks.unshift({
       id: id(), text, done: false, prio: $('#prio').value, katId: $('#kategorie').value || null,
@@ -676,6 +685,7 @@
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   }
   function dZu() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); dTask = null; }
+  const dDatumAuto = datumAutomatisch($('#dDatum'), $('#dZeit'), $('#dErinnerung'));
   $('#dAnhangBtn').onclick = () => $('#dDateien').click();
   $('#dDateien').onchange = async e => {
     const btn = $('#dAnhangBtn'); btn.textContent = '⏳ Lädt …';
@@ -690,6 +700,7 @@
     e.preventDefault();
     const t = dTask; if (!t) return;
     const text = $('#dText').value.trim(); if (!text) return;
+    dDatumAuto();
     const datum = $('#dDatum').value || null, zeit = $('#dZeit').value || null, er = $('#dErinnerung').value;
     const erinnerung = datum && er !== '' ? +er : null;
     if (datum !== t.faellig || zeit !== t.zeit || erinnerung !== t.erinnerung) t.benachrichtigt = false;

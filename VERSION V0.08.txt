@@ -1,0 +1,4 @@
+Erledigt! – Version V0.08
+Stand: 14.12.2026
+
+Neu: Uhrzeit oder Erinnerung gewählt → Datum wird automatisch auf heute gesetzt.
