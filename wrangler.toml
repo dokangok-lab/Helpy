@@ -1,0 +1,14 @@
+# Einstellungen für den Mitteilungs-Server von „Erledigt!“
+# Cloudflare liest diese Datei beim Import aus dem GitHub-Repo.
+# Der Name muss genau so heißen wie der Worker bei Cloudflare.
+name = "erledigt-push"
+main = "worker.js"
+compatibility_date = "2025-12-01"
+
+# Datenbank – Cloudflare legt sie beim ersten Bereitstellen automatisch an
+[[d1_databases]]
+binding = "DB"
+
+# Minuten-Wecker: jede Minute nach fälligen Erinnerungen schauen
+[triggers]
+crons = ["* * * * *"]
