@@ -206,6 +206,13 @@
     <p class="hinweis" id="pushStatus"></p>
     <label class="feldname" for="pushUrl">Server-Adresse (dein Cloudflare Worker)</label>
     <div class="zeile"><input type="text" id="pushUrl" placeholder="https://erledigt-push.….workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+    <label class="feldname" for="pushVerz" style="margin-top:10px">Mitteilung kommt</label>
+    <div class="zeile"><select id="pushVerz">
+      <option value="0">⏱️ Punktgenau</option>
+      <option value="1">1 Minute später</option>
+      <option value="2">2 Minuten später</option>
+      <option value="5">5 Minuten später</option>
+    </select></div>
     <div class="zeile">
       <button class="btn" type="button" id="pushAn">Einschalten</button>
       <button class="btn leise" type="button" id="pushTest">Test senden</button>
@@ -334,8 +341,9 @@
   const hatErinnerung = t => t.erinnerung !== null && t.erinnerung !== undefined && t.erinnerung !== '';
 
   // ============ Versionen (V0.01-Schritte) ============
-  const APP_VERSION = 'V0.08';
+  const APP_VERSION = 'V0.09';
   const APP_VERLAUF = [
+    ['V0.09', 'Mitteilungen sekundengenau; einstellbar: punktgenau oder 1, 2, 5 Min später'],
     ['V0.08', 'Uhrzeit oder Erinnerung gewählt → Datum wird automatisch auf heute gesetzt'],
     ['V0.07', 'Mitteilungen auch bei geschlossener App (über deinen eigenen Gratis-Server)'],
     ['V0.06', 'Speichert automatisch nur auf dem Gerät – kein Speichern/Laden mehr nötig'],
@@ -835,7 +843,8 @@
     const wann = t.erinnerung ? `in ${t.erinnerung >= 1440 ? '1 Tag' : t.erinnerung >= 60 ? '1 Stunde' : t.erinnerung + ' Minuten'}` : 'jetzt';
     return `Fällig ${wann}${t.zeit ? ' (' + t.zeit + ' Uhr)' : ''}`;
   }
-  const zeitpunkt = t => new Date(`${t.faellig}T${t.zeit || '09:00'}`).getTime() - (t.erinnerung || 0) * 6e4;
+  // Zeitpunkt der Mitteilung (inkl. eingestellter Verzögerung: punktgenau / 1 / 2 / 5 Min später)
+  const zeitpunkt = t => new Date(`${t.faellig}T${t.zeit || '09:00'}`).getTime() - (t.erinnerung || 0) * 6e4 + (+push.verz || 0) * 6e4;
   const geplant = () => tasks.filter(t => !t.done && t.faellig && hatErinnerung(t) && !t.benachrichtigt && zeitpunkt(t) > Date.now() - 5 * 6e4);
 
   function pushStatusZeigen(text, art) {
@@ -858,9 +867,14 @@
 
   $('#glocke').onclick = () => {
     const p = $('#pushPanel'); p.hidden = !p.hidden;
-    if (!p.hidden) { $('#pushUrl').value = push.url || ''; pushStatusZeigen(); }
+    if (!p.hidden) { $('#pushUrl').value = push.url || ''; $('#pushVerz').value = String(+push.verz || 0); pushStatusZeigen(); }
   };
   $('#pushZu').onclick = () => { $('#pushPanel').hidden = true; };
+  $('#pushVerz').onchange = () => {
+    push.verz = +$('#pushVerz').value; pushSpeichern();
+    if (push.an) syncJetzt().catch(() => {});
+    toast(push.verz ? `Mitteilungen kommen ${push.verz} Min nach dem Zeitpunkt` : 'Mitteilungen kommen punktgenau', false);
+  };
 
   $('#pushAn').onclick = async () => {
     if (!('Notification' in window)) { pushStatusZeigen(); return; }

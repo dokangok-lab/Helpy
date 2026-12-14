@@ -36,7 +36,8 @@ export default {
         for (const e of liste) {
           const at = Number(e.at);
           if (!e.id || !Number.isFinite(at)) continue;
-          befehle.push(env.DB.prepare('INSERT OR REPLACE INTO erinnerungen (geraet, id, at, titel, text) VALUES (?1, ?2, ?3, ?4, ?5)')
+          // Schon verschickte (oder gerade vorgemerkte) Erinnerung nicht doppelt einplanen
+          befehle.push(env.DB.prepare('INSERT OR REPLACE INTO erinnerungen (geraet, id, at, titel, text) SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM gesendet WHERE geraet = ?1 AND id = ?2 AND at = ?3)')
             .bind(geraet, String(e.id).slice(0, 64), at, String(e.titel || 'Erinnerung').slice(0, 200), String(e.text || '').slice(0, 300)));
         }
         await env.DB.batch(befehle);
@@ -71,24 +72,42 @@ export default {
 
 async function faelligeSenden(env) {
   await tabellen(env);
-  const jetzt = Date.now();
+  // Der Minuten-Wecker läuft am Anfang jeder Minute. Alles, was in der nächsten Minute fällig wird,
+  // wird jetzt vorgemerkt und dann auf die Sekunde genau verschickt.
+  const bis = Date.now() + 60 * 1000;
   const { results } = await env.DB.prepare(
-    'SELECT e.geraet, e.id, e.titel, e.text, g.abo FROM erinnerungen e JOIN geraete g ON g.id = e.geraet WHERE e.at <= ?1 ORDER BY e.at LIMIT 50'
-  ).bind(jetzt).all();
-  for (const r of results || []) {
+    'SELECT e.geraet, e.id, e.at, e.titel, e.text, g.abo FROM erinnerungen e JOIN geraete g ON g.id = e.geraet WHERE e.at <= ?1 ORDER BY e.at LIMIT 100'
+  ).bind(bis).all();
+  const liste = results || [];
+  if (liste.length) {
+    // Sofort vormerken, damit der nächste Lauf oder ein Abgleich sie nicht doppelt schickt
+    await env.DB.batch(liste.flatMap(r => [
+      env.DB.prepare('DELETE FROM erinnerungen WHERE geraet = ?1 AND id = ?2').bind(r.geraet, r.id),
+      env.DB.prepare('INSERT OR IGNORE INTO gesendet (geraet, id, at, zeit) VALUES (?1, ?2, ?3, ?4)').bind(r.geraet, r.id, r.at, Date.now()),
+    ]));
+  }
+  const abgelaufen = new Set();
+  for (const r of liste) {
+    const warten = r.at - Date.now();
+    if (warten > 0) await new Promise(ok => setTimeout(ok, warten));
+    if (abgelaufen.has(r.geraet)) continue;
     let res = null;
     try { res = await senden(env, JSON.parse(r.abo), { titel: r.titel, text: r.text, id: r.id }); } catch (e) { res = null; }
-    await env.DB.prepare('DELETE FROM erinnerungen WHERE geraet = ?1 AND id = ?2').bind(r.geraet, r.id).run();
     // Abo abgelaufen (App gelöscht / Mitteilungen aus) → Gerät entfernen
     if (res && (res.status === 404 || res.status === 410)) {
+      abgelaufen.add(r.geraet);
       await env.DB.batch([
         env.DB.prepare('DELETE FROM erinnerungen WHERE geraet = ?1').bind(r.geraet),
         env.DB.prepare('DELETE FROM geraete WHERE id = ?1').bind(r.geraet),
       ]);
     }
   }
-  // Uralte Reste aufräumen
-  await env.DB.prepare('DELETE FROM erinnerungen WHERE at < ?1').bind(jetzt - 7 * 864e5).run();
+  // Aufräumen
+  const jetzt = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM erinnerungen WHERE at < ?1').bind(jetzt - 7 * 864e5),
+    env.DB.prepare('DELETE FROM gesendet WHERE zeit < ?1').bind(jetzt - 3 * 864e5),
+  ]);
 }
 
 // ---------------- Datenbank ----------------
@@ -101,6 +120,7 @@ async function tabellen(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS geraete (id TEXT PRIMARY KEY, abo TEXT NOT NULL, aktualisiert INTEGER)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS erinnerungen (geraet TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, titel TEXT, text TEXT, PRIMARY KEY (geraet, id))'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS erinnerungen_at ON erinnerungen (at)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS gesendet (geraet TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, zeit INTEGER, PRIMARY KEY (geraet, id, at))'),
   ]);
   tabellenFertig = true;
 }
