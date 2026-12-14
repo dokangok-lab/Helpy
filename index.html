@@ -88,6 +88,14 @@
   .chip .zahl { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
   .chip.aktiv { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .chip.aktiv .zahl { color: inherit; opacity: .7; }
+  .ansicht {
+    margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-radius: 12px; padding: 8px 8px 8px 12px; font-size: .9rem;
+    background: color-mix(in srgb, var(--farbe, var(--muted)) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--farbe, var(--muted)) 40%, transparent);
+  }
+  .ansicht[hidden] { display: none; }
+  .ansicht .btn { padding: 6px 10px; font-size: .85rem; }
   .verwalten { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .verwalten[hidden] { display: none; }
   .kat-zeile { display: flex; gap: 8px; align-items: center; }
@@ -237,6 +245,10 @@
   <section class="karte" id="katBereich">
     <h2>Kategorien</h2>
     <div class="kats" id="kats"></div>
+    <div class="ansicht" id="ansicht" hidden>
+      <span id="ansichtText"></span>
+      <button type="button" class="btn leise" id="ansichtAlle">Alle zeigen</button>
+    </div>
     <div class="verwalten" id="verwalten" hidden></div>
   </section>
 
@@ -358,8 +370,9 @@
   const hatErinnerung = t => t.erinnerung !== null && t.erinnerung !== undefined && t.erinnerung !== '';
 
   // ============ Versionen (V0.01-Schritte) ============
-  const APP_VERSION = 'V0.10';
+  const APP_VERSION = 'V0.11';
   const APP_VERLAUF = [
+    ['V0.11', 'Kategorie-Ansicht: nur diese Kategorie anzeigen, neue Aufgaben bekommen sie automatisch'],
     ['V0.10', 'Zoomen gesperrt (kein Doppeltippen, kein Zwei-Finger-Zoom)'],
     ['V0.09', 'Mitteilungen sekundengenau; einstellbar: punktgenau oder 1, 2, 5 Min später'],
     ['V0.08', 'Uhrzeit oder Erinnerung gewählt → Datum wird automatisch auf heute gesetzt'],
@@ -396,7 +409,16 @@
   }
   migrieren();
 
-  let filter = 'alle', katFilter = 'alle', suche = '', sortierung = 'manuell';
+  const AKEY = 'erledigt-ansicht';
+  let filter = 'alle', katFilter = lesen(AKEY, 'alle'), suche = '', sortierung = 'manuell';
+  if (katFilter !== 'alle' && katFilter !== 'ohne' && !kat(katFilter)) katFilter = 'alle';
+  // Kategorie-Ansicht wählen: Liste + Zahlen nur für diese Kategorie, neue Aufgaben bekommen sie automatisch
+  function setzeAnsicht(key) {
+    katFilter = key; schreiben(AKEY, key);
+    $('#kategorie').value = kat(key) ? key : '';
+    renderKategorien(); render();
+  }
+  $('#ansichtAlle').onclick = () => setzeAnsicht('alle');
   let rueckgaengigStand = null, toastTimer;
 
   // Alles wird automatisch nur auf diesem Gerät gespeichert (localStorage + IndexedDB)
@@ -519,7 +541,7 @@
       const c = el('button', { type: 'button', className: 'chip' + (katFilter === key ? ' aktiv' : '') });
       if (farbe) { c.style.setProperty('--farbe', farbe); c.append(el('span', { className: 'punkt' })); }
       c.append(text, el('span', { className: 'zahl', textContent: anzahl }));
-      c.onclick = () => { katFilter = katFilter === key && key !== 'alle' ? 'alle' : key; renderKategorien(); render(); };
+      c.onclick = () => setzeAnsicht(katFilter === key && key !== 'alle' ? 'alle' : key);
       return c;
     };
     box.append(chip('alle', 'Alle', null, tasks.filter(offen).length));
@@ -529,7 +551,16 @@
     v.onclick = () => { $('#verwalten').hidden = !$('#verwalten').hidden; renderKategorien(); };
     box.append(v);
 
-    katOptionen($('#kategorie'), $('#kategorie').value || (kat(katFilter) ? katFilter : ''));
+    katOptionen($('#kategorie'), kat(katFilter) ? katFilter : (katFilter === 'ohne' ? '' : $('#kategorie').value));
+    // Hinweis-Leiste „Nur …“
+    const a = $('#ansicht'), k = kat(katFilter);
+    if (katFilter === 'alle') a.hidden = true;
+    else {
+      a.hidden = false;
+      a.style.setProperty('--farbe', k ? k.farbe : 'var(--muted)');
+      const n = tasks.filter(t => (k ? t.katId === k.id : !t.katId) && !t.done).length;
+      $('#ansichtText').textContent = `Nur ${k ? `${k.emoji || ''} ${k.name}`.trim() : 'Ohne Kategorie'} · ${n} offen`;
+    }
     if (!$('#verwalten').hidden) renderVerwalten();
   }
 
@@ -548,7 +579,7 @@
         const n = tasks.filter(t => t.katId === k.id).length;
         tasks.forEach(t => { if (t.katId === k.id) t.katId = null; });
         kategorien = kategorien.filter(x => x !== k);
-        if (katFilter === k.id) katFilter = 'alle';
+        if (katFilter === k.id) { katFilter = 'alle'; schreiben(AKEY, 'alle'); }
         speichern(); renderKategorien(); render();
         toast(`„${k.name}“ gelöscht${n ? ` – ${n} Aufgabe${n === 1 ? '' : 'n'} jetzt ohne Kategorie` : ''}`);
       };
@@ -581,10 +612,11 @@
     return new Date(d + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
   }
 
+  const inAnsicht = t => katFilter === 'alle' || (katFilter === 'ohne' ? !t.katId : t.katId === katFilter);
   function sichtbar() {
     let l = tasks.filter(t =>
       (filter === 'alle' || (filter === 'offen' ? !t.done : t.done)) &&
-      (katFilter === 'alle' || (katFilter === 'ohne' ? !t.katId : t.katId === katFilter)) &&
+      inAnsicht(t) &&
       (!suche || (t.text + ' ' + (kat(t.katId)?.name || '') + ' ' + t.anhaenge.map(a => a.name).join(' ')).toLowerCase().includes(suche))
     );
     if (sortierung === 'prio') l = [...l].sort((a, b) => PRIO[a.prio] - PRIO[b.prio]);
@@ -641,13 +673,15 @@
       liste.append(li);
     }
 
-    const offen = tasks.filter(t => !t.done).length, fertig = tasks.length - offen;
-    const p = tasks.length ? Math.round(fertig / tasks.length * 100) : 0;
+    // Zahlen gelten für die gewählte Kategorie-Ansicht
+    const basis = tasks.filter(inAnsicht);
+    const offen = basis.filter(t => !t.done).length, fertig = basis.length - offen;
+    const p = basis.length ? Math.round(fertig / basis.length * 100) : 0;
     $('#sOffen').textContent = offen;
     $('#sErledigt').textContent = fertig;
     $('#sProzent').textContent = p + ' %';
     $('#bar').style.width = p + '%';
-    $('#info').textContent = `${tasks.length} Aufgabe${tasks.length === 1 ? '' : 'n'} insgesamt`;
+    $('#info').textContent = katFilter === 'alle' ? `${tasks.length} Aufgabe${tasks.length === 1 ? '' : 'n'} insgesamt` : `${basis.length} von ${tasks.length} Aufgaben`;
     $('#aufraeumen').style.visibility = fertig ? 'visible' : 'hidden';
   }
 
@@ -763,7 +797,7 @@
   $('#suche').oninput = e => { suche = e.target.value.trim().toLowerCase(); render(); };
   $('#sortierung').onchange = e => { sortierung = e.target.value; render(); };
   $('#aufraeumen').onclick = () => {
-    const ids = tasks.filter(t => t.done).map(t => t.id);
+    const ids = tasks.filter(t => t.done && inAnsicht(t)).map(t => t.id);
     loeschen(ids, `${ids.length} erledigte gelöscht`);
   };
 

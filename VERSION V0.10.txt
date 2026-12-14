@@ -1,4 +1,0 @@
-Erledigt! – Version V0.10
-Stand: 14.12.2026
-
-Neu: Zoomen gesperrt (kein Doppeltippen, kein Zwei-Finger-Zoom).
