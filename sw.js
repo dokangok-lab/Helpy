@@ -1,5 +1,5 @@
 // Service Worker für „Erledigt!“: Mitteilungen + offline nutzbar
-const CACHE = 'erledigt-v0.09';
+const CACHE = 'erledigt-v0.10';
 const DATEIEN = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -1,4 +1,0 @@
-Erledigt! – Version V0.09
-Stand: 14.12.2026
-
-Neu: Mitteilungen sekundengenau; in 🔔 einstellbar: punktgenau oder 1, 2, 5 Minuten später.

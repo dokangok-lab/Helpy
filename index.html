@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Erledigt! – To-do App</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -21,6 +21,9 @@
     :root { --bg: #161513; --card: #211f1c; --ink: #f1ece3; --muted: #9b948a; --line: #34312c; --shadow: 0 1px 2px rgba(0,0,0,.3); }
   }
   * { box-sizing: border-box; }
+  /* Kein Zoomen: weder Doppeltippen noch mit zwei Fingern */
+  html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  button, input, select, label, .chip, .anhang, .inhalt { touch-action: manipulation; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
     font: 16px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -323,6 +326,20 @@
 
 <script>
 (() => {
+  // ============ Zoomen komplett sperren (iPhone ignoriert user-scalable=no) ============
+  const halt = e => e.preventDefault();
+  document.addEventListener('gesturestart', halt, { passive: false });
+  document.addEventListener('gesturechange', halt, { passive: false });
+  document.addEventListener('gestureend', halt, { passive: false });
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+  let letzterTipp = 0;
+  document.addEventListener('touchend', e => {
+    const jetzt = Date.now();
+    // Doppeltippen auf freie Flächen abfangen; Knöpfe & Felder bleiben normal bedienbar
+    if (jetzt - letzterTipp < 350 && !e.target.closest('input, textarea, select, button, a, label, .check')) e.preventDefault();
+    letzterTipp = jetzt;
+  }, { passive: false });
+
   // ============ Grundlagen ============
   const KEY = 'erledigt-app-v1', KKEY = 'erledigt-kategorien', MKEY = 'erledigt-mitteilungen';
   const $ = s => document.querySelector(s);
@@ -341,8 +358,9 @@
   const hatErinnerung = t => t.erinnerung !== null && t.erinnerung !== undefined && t.erinnerung !== '';
 
   // ============ Versionen (V0.01-Schritte) ============
-  const APP_VERSION = 'V0.09';
+  const APP_VERSION = 'V0.10';
   const APP_VERLAUF = [
+    ['V0.10', 'Zoomen gesperrt (kein Doppeltippen, kein Zwei-Finger-Zoom)'],
     ['V0.09', 'Mitteilungen sekundengenau; einstellbar: punktgenau oder 1, 2, 5 Min später'],
     ['V0.08', 'Uhrzeit oder Erinnerung gewählt → Datum wird automatisch auf heute gesetzt'],
     ['V0.07', 'Mitteilungen auch bei geschlossener App (über deinen eigenen Gratis-Server)'],
