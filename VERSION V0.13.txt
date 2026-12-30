@@ -1,0 +1,5 @@
+Erledigt! – Version V0.13
+Stand: 30.12.2026
+
+Neu: „Anhören“ mit natürlicher KI-Stimme statt Roboterstimme, wählbar: Funkerin oder Funker.
+Stimmen: erzeugt mit Kokoro-82M (Apache 2.0).

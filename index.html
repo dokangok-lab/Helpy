@@ -132,8 +132,8 @@
   .nato .zeile { margin: 0; flex-wrap: wrap; align-items: center; }
   .nato .zeile input[type=text] { flex: 1 1 100%; font-family: ui-monospace, Menlo, monospace; background: var(--card); }
   .nato .btn, .nato select { padding: 8px 12px; font-size: .9rem; background: var(--card); min-height: 40px; }
-  .nato .zeile > .btn, .nato .zeile > select { flex: 1 1 auto; }
-  li.task > .nato .btn { padding: 8px 10px; font-size: .85rem; }
+  .nato .zeile > .btn, .nato .zeile > select { flex: 1 1 calc(50% - 4px); }
+  li.task > .nato .zeile > .btn { padding: 8px 10px; font-size: .85rem; flex: 1 1 auto; }
   .nato .btn.haupt { background: var(--nato-text); color: var(--card); border: 0; font-weight: 600; }
   .nato .feldname { margin: 0; }
   .nato .hin { font-size: .78rem; color: var(--muted); margin: 0; }
@@ -403,8 +403,9 @@
   const hatErinnerung = t => t.erinnerung !== null && t.erinnerung !== undefined && t.erinnerung !== '';
 
   // ============ Versionen (V0.01-Schritte) ============
-  const APP_VERSION = 'V0.12';
+  const APP_VERSION = 'V0.13';
   const APP_VERLAUF = [
+    ['V0.13', '„Anhören“ mit natürlicher KI-Stimme statt Roboterstimme, wählbar: Funkerin oder Funker (Stimmen: Kokoro, Apache 2.0)'],
     ['V0.12', 'Neue Kategorie „Permission Code NATO“: Passwörter erzeugen, alles im NATO-Alphabet zeigen, vorlesen und zurückübersetzen'],
     ['V0.11', 'Kategorie-Ansicht: nur diese Kategorie anzeigen, neue Aufgaben bekommen sie automatisch'],
     ['V0.10', 'Zoomen gesperrt (kein Doppeltippen, kein Zwei-Finger-Zoom)'],
@@ -570,7 +571,6 @@
   // ============ Permission Code NATO ============
   const NATO_BUCHST = 'Alfa Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima Mike November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-Ray Yankee Zulu'.split(' ');
   const NATO_ZAHL = 'Zero One Two Three Four Five Six Seven Eight Niner'.split(' ');
-  const FUNK_ZAHL = 'Zero One Two Tree Fower Fife Six Seven Eight Niner'.split(' ');  // so spricht man sie im Funk
   const NATO_ZEICHEN = {
     '-': 'Dash', '_': 'Underscore', '.': 'Dot', ',': 'Comma', ':': 'Colon', ';': 'Semicolon', '!': 'Exclamation', '?': 'Question', '@': 'At', '#': 'Hash',
     '$': 'Dollar', '€': 'Euro', '%': 'Percent', '&': 'Ampersand', '*': 'Star', '+': 'Plus', '=': 'Equals', '/': 'Slash', '\\': 'Backslash', '(': 'Open-Bracket',
@@ -581,7 +581,7 @@
     const k = z.toLowerCase(), i = k.charCodeAt(0) - 97;
     const wort = k.length === 1 && i >= 0 && i < 26 ? NATO_BUCHST[i] : 'äöü'.includes(k) ? NATO_ZEICHEN[k] : null;
     if (wort) return { wort, art: z === k ? 'klein' : 'gross' };
-    if (/^[0-9]$/.test(z)) return { wort: NATO_ZAHL[+z], zahl: +z, art: 'sonst' };
+    if (/^[0-9]$/.test(z)) return { wort: NATO_ZAHL[+z], art: 'sonst' };
     return { wort: NATO_ZEICHEN[k] || z, art: 'sonst' };
   }
   // Codes: GROSS/klein bleibt erkennbar. Normale Texte: Alfa Bravo …
@@ -640,27 +640,83 @@
   }
   const deckname = () => 'Operation ' + waehle(['Nachtfalke', 'Eiserner Dachs', 'Silberfuchs', 'Stiller Wolf', 'Roter Milan', 'Donnerkeil', 'Polarlicht', 'Schwarzer Kaffee', 'Kalte Pizza', 'Letzte Socke', 'Wilder Hamster', 'Goldener Dübel', 'Nebelkrähe', 'Sturmfrisur', 'Leiser Igel', 'Doppelkeks']);
 
-  // Vorlesen wie im Funk
-  let funkKnopf = null;
-  function funkAus() { if (funkKnopf) funkKnopf.textContent = '🔊 Anhören'; funkKnopf = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
-  function funken(text, code, knopf) {
-    if (funkKnopf === knopf) { funkAus(); return; }
-    funkAus();
-    const gemischt = code && /[a-zäöü]/.test(text) && /[A-ZÄÖÜ]/.test(text);
-    const woerter = [...text].map(z => {
-      if (z === ' ' && !code) return '.';
-      const n = natoZeichen(z);
-      return n.zahl !== undefined ? FUNK_ZAHL[n.zahl] : (gemischt && n.art === 'gross' ? 'capital ' : '') + n.wort.replace('-', ' ');
-    });
-    const u = new SpeechSynthesisUtterance((code ? 'Permission code. ' : 'Message. ') + woerter.join(', ').replace(/, \.,/g, '.') + '. Over.');
-    const stimmen = speechSynthesis.getVoices();
-    u.lang = 'en-US'; u.rate = .85; u.pitch = .9;
-    const st = stimmen.find(v => v.lang.replace('_', '-') === 'en-US' && v.localService) || stimmen.find(v => v.lang.startsWith('en'));
-    if (st) u.voice = st;
-    u.onend = u.onerror = () => { if (funkKnopf === knopf) funkAus(); };
-    funkKnopf = knopf; knopf.textContent = '⏹️ Stopp';
-    speechSynthesis.speak(u);
+  // Vorlesen wie im Funk: fertig aufgenommene Wörter (KI-Stimmen „Kokoro“, Apache 2.0), hier nur aneinandergereiht.
+  // Nichts verlässt das Gerät. Zeiten in ms: Start, Dauer je Wort in der Reihenfolge von FUNK_WORTE.
+  const FUNK_WORTE = ["a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u","v","w","x","y","z","0","1","2","3","4","5","6","7","8","9","-","_",".",",",":",";","!","?","@","#","$","€","%","&","*","+","=","/","\\","(",")","\"","'","§"," ","gross","umlaut","ß","start_code","start_text","ende"];
+  const FUNK_STIMMEN = {
+    funkerin: { name: 'Funkerin', zeiten: [90,590,860,660,1700,640,2520,650,3350,580,4110,810,5100,610,5890,690,6760,600,7540,780,8500,550,9230,560,9970,570,10720,690,11590,620,12390,570,13140,640,13960,690,14830,680,15690,630,16500,730,17410,640,18230,630,19040,660,19880,660,20720,610,21510,650,22340,460,22980,510,23670,590,24440,580,25200,640,26020,590,26790,600,27570,450,28200,610,28990,560,29730,780,30690,490,31360,520,32060,590,32830,870,33880,980,35040,610,35830,360,36370,560,37110,560,37850,610,38640,620,39440,880,40500,600,41280,550,42010,630,42820,680,43680,750,44610,1060,45850,940,46970,540,47690,920,48790,780,49750,670,50600,590,51370,600,52150,720,53050,1000,54230,670,55080,540] },
+    funker: { name: 'Funker', zeiten: [90,740,1010,740,1930,700,2810,680,3670,640,4490,850,5520,700,6400,760,7340,610,8130,700,9010,610,9800,680,10660,550,11390,720,12290,780,13250,620,14050,740,14970,790,15940,760,16880,690,17750,890,18820,650,19650,680,20510,810,21500,700,22380,670,23230,790,24200,500,24880,540,25600,620,26400,620,27200,720,28100,620,28900,580,29660,450,30290,650,31120,660,31960,1080,33220,550,33950,580,34710,600,35490,970,36640,1350,38170,630,38980,350,39510,600,40290,640,41110,650,41940,690,42810,1070,44060,740,44980,590,45750,690,46620,750,47550,890,48620,1150,49950,1230,51360,520,52060,1080,53320,860,54360,740,55280,650,56110,790,57080,720,57980,1060,59220,750,60150,550] },
+  };
+  const SKEY = 'erledigt-stimme';
+  let stimme = FUNK_STIMMEN[lesen(SKEY, '')] ? lesen(SKEY, '') : 'funkerin';
+  const funkMoeglich = !!(window.AudioContext || window.webkitAudioContext);
+  let ton = null, funkKnopf = null, funkLauf = 0, funkQuellen = [];
+  const stimmDatei = {}, stimmPuffer = {};
+  function stimmeHolen(n) {
+    if (!stimmDatei[n]) {
+      stimmDatei[n] = fetch(`stimme-${n}.mp3`).then(a => { if (!a.ok) throw new Error(a.status); return a.arrayBuffer(); });
+      stimmDatei[n].catch(() => { delete stimmDatei[n]; });
+    }
+    return stimmDatei[n];
   }
+  // Text → Liste aus [Wort, Pause danach in Sekunden]
+  function funkFolge(text, code) {
+    const gemischt = code && /[a-zäöü]/.test(text) && /[A-ZÄÖÜ]/.test(text), l = [[code ? 'start_code' : 'start_text', .45]];
+    let n = 0;
+    for (const z of [...text]) {
+      const k = z.toLowerCase(), um = { 'ä': 'a', 'ö': 'o', 'ü': 'u' }[k];
+      if (z === ' ' && !code) { l[l.length - 1][1] = .5; continue; }
+      if (!um && !FUNK_WORTE.includes(k)) continue;   // z. B. Emojis
+      if (gemischt && z !== k) l.push(['gross', .05]);
+      l.push([um || k, .17]);
+      if (um) { l[l.length - 1][1] = .05; l.push(['umlaut', .17]); }
+      if (code && ++n % 4 === 0) l[l.length - 1][1] = .42;   // Vierergruppen zum Mitschreiben
+    }
+    l[l.length - 1][1] = .45;
+    return [...l, ['ende', 0]];
+  }
+  function funkAus(schlafen = true) {
+    funkLauf++;
+    funkQuellen.forEach(q => { q.onended = null; try { q.stop(); } catch {} }); funkQuellen = [];
+    if (funkKnopf) funkKnopf.textContent = '🔊 Anhören';
+    funkKnopf = null;
+    if (schlafen && ton && ton.state === 'running') ton.suspend().catch(() => {});
+  }
+  async function funken(text, code, knopf) {
+    if (funkKnopf === knopf) { funkAus(); return; }
+    funkAus(false);
+    const lauf = funkLauf, n = stimme;
+    funkKnopf = knopf; knopf.textContent = '⏳ Lädt …';
+    try {
+      // Direkt beim Tippen einschalten, sonst bleibt das iPhone stumm. „playback“ = auch bei Lautlos-Schalter hörbar.
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+      if (!ton) ton = new (window.AudioContext || window.webkitAudioContext)();
+      const wach = ton.resume();
+      if (!stimmPuffer[n]) {
+        const roh = await stimmeHolen(n);
+        if (!stimmPuffer[n]) stimmPuffer[n] = await new Promise((ok, f) => ton.decodeAudioData(roh.slice(0), ok, f));
+        delete stimmDatei[n];
+      }
+      await wach;
+      if (lauf !== funkLauf) return;
+      const z = FUNK_STIMMEN[n].zeiten;
+      let t = ton.currentTime + .1;
+      for (const [w, pause] of funkFolge(text, code)) {
+        const i = FUNK_WORTE.indexOf(w), start = z[i * 2] / 1000, dauer = z[i * 2 + 1] / 1000, q = ton.createBufferSource();
+        // Etwas Rand mitnehmen: MP3s starten je nach Browser ein paar Millisekunden versetzt
+        q.buffer = stimmPuffer[n]; q.connect(ton.destination); q.start(t, start - .04, dauer + .09);
+        funkQuellen.push(q); t += dauer + pause;
+      }
+      funkQuellen[funkQuellen.length - 1].onended = () => { if (lauf === funkLauf) funkAus(); };
+      knopf.textContent = '⏹️ Stopp';
+    } catch {
+      if (lauf !== funkLauf) return;
+      funkAus(); toast('Die Stimme konnte nicht geladen werden. Bist du online?', false);
+    }
+  }
+  // App im Hintergrund: Ton beenden und beim nächsten Mal frisch starten (iPhone unterbricht ihn sonst dauerhaft)
+  document.addEventListener('visibilitychange', () => { if (document.hidden && ton) { funkAus(false); ton.close().catch(() => {}); ton = null; } });
+
   async function kopieren(text) {
     try { await navigator.clipboard.writeText(text); }
     catch {
@@ -681,9 +737,15 @@
     const funk = el('div', { className: 'funk' }), hin = el('p', { className: 'hin' });
     const quelle = () => feld.value ? [feld.value, true] : [titelFeld.value.trim(), false];
     const hoeren = nKnopf('🔊 Anhören', b => { const [t, c] = quelle(); if (t) funken(t, c, b); });
+    const wahl = el('select', { className: 'stimme', ariaLabel: 'Stimme' }, ...Object.entries(FUNK_STIMMEN).map(([k, v]) => el('option', { value: k, textContent: '🎙️ ' + v.name }))); wahl.value = stimme;
+    wahl.onchange = () => {
+      stimme = wahl.value; schreiben(SKEY, stimme); funkAus();
+      document.querySelectorAll('select.stimme').forEach(x => { x.value = stimme; });
+      stimmeHolen(stimme).catch(() => {});
+    };
     fund.append(nKnopf('Übernehmen', () => { feld.value = fundText.textContent; zeigen(); }));
     box.append(el('label', { className: 'feldname', textContent: '🎖️ Code / Passwort (freiwillig)' }), el('div', { className: 'zeile' }, feld,
-      nKnopf('🎲 Erzeugen', () => { funkAus(); feld.value = codeErzeugen(+laenge.value); zeigen(); }, 'haupt'), laenge, 'speechSynthesis' in window ? hoeren : null), fund, funk, hin);
+      nKnopf('🎲 Erzeugen', () => { funkAus(); feld.value = codeErzeugen(+laenge.value); zeigen(); }, 'haupt'), laenge, funkMoeglich && hoeren, funkMoeglich && wahl), fund, funk, hin);
     function zeigen() {
       const [t, code] = quelle(), klar = code ? natoZurueck(t) : null;
       fund.hidden = !klar; fundText.textContent = klar || '';
@@ -695,7 +757,7 @@
       if (geaendert) geaendert();
     }
     // Sichtbar bei der Kategorie, oder solange noch ein Code drinsteht (damit nichts unbemerkt verschwindet)
-    const sichtbarkeit = () => { const an = katFeld.value === NATO_ID || !!feld.value; if (box.hidden === an) { box.hidden = !an; if (!an) funkAus(); } zeigen(); };
+    const sichtbarkeit = () => { const an = katFeld.value === NATO_ID || !!feld.value; if (box.hidden === an) { box.hidden = !an; if (!an) funkAus(); else if (!stimmPuffer[stimme]) stimmeHolen(stimme).catch(() => {}); } zeigen(); };
     feld.oninput = zeigen;
     titelFeld.addEventListener('input', () => { if (!box.hidden) zeigen(); });
     katFeld.addEventListener('change', sichtbarkeit);
@@ -712,7 +774,7 @@
   const freigegeben = new Set();
   function natoKarte(t) {
     const box = el('div', { className: 'nato' }), funk = el('div', { className: 'funk' });
-    const hoeren = 'speechSynthesis' in window ? nKnopf('🔊 Anhören', b => funken(t.code || t.text, !!t.code, b)) : null;
+    const hoeren = funkMoeglich ? nKnopf('🔊 Anhören', b => funken(t.code || t.text, !!t.code, b)) : null;
     if (t.code && !freigegeben.has(t.id)) {
       box.append(el('span', { className: 'stempel', textContent: 'STRENG GEHEIM' }), el('div', { className: 'zeile' }, nKnopf('🔓 Freigeben', () => { freigegeben.add(t.id); render(); }, 'haupt')));
       return box;

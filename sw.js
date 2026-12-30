@@ -1,5 +1,6 @@
 // Service Worker für „Erledigt!“: Mitteilungen + offline nutzbar
-const CACHE = 'erledigt-v0.12';
+const CACHE = 'erledigt-v0.13';
+const STIMMEN = 'erledigt-stimmen-1';  // bleibt bei Updates erhalten; Zahl nur erhöhen, wenn neue Aufnahmen kommen
 const DATEIEN = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -9,7 +10,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== STIMMEN).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -17,6 +18,17 @@ self.addEventListener('activate', e => {
 // Zuerst Netz (damit Updates sofort ankommen), offline aus dem Cache
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // Stimmen ändern sich nicht: einmal laden, danach immer aus dem Speicher (auch offline)
+  if (/\/stimme-\w+\.mp3$/.test(new URL(e.request.url).pathname)) {
+    e.respondWith(caches.open(STIMMEN).then(async c => {
+      const da = await c.match(e.request.url);
+      if (da) return da;
+      const r = await fetch(e.request.url);
+      if (r.status === 200) await c.put(e.request.url, r.clone());
+      return r;
+    }));
+    return;
+  }
   e.respondWith(
     fetch(e.request)
       .then(r => { const kopie = r.clone(); caches.open(CACHE).then(c => c.put(e.request, kopie)); return r; })
