@@ -1,4 +1,0 @@
-Erledigt! – Version V0.11
-Stand: 14.12.2026
-
-Neu: Kategorie-Ansicht – nur diese Kategorie anzeigen, neue Aufgaben bekommen sie automatisch.
